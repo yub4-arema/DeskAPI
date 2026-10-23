@@ -1,0 +1,13 @@
+data/
+.env
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.pio/
+.coverage
+htmlcov/
+.ruff_cache/
+.uv-cache/
+config.yaml

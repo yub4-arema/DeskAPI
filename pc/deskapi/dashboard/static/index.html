@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeskAPI ダッシュボード</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#183047;background:#eef3f6}body{max-width:1000px;margin:auto;padding:24px}h1{margin-bottom:6px}small{color:#526477}.layout{display:grid;grid-template-columns:1fr 1fr;gap:24px}.card{background:white;padding:24px;border-radius:12px;margin:20px 0;box-shadow:0 2px 12px #1830470a}.desk{display:grid;grid-template-columns:1fr 1fr;gap:8px}.desk button{padding:40px 8px;border:2px solid #c3d5df;background:#f4f8fa;border-radius:8px;color:#183047;font:inherit;cursor:pointer}.desk button.active{background:#b3e9df;border-color:#167965}.bar{display:grid;grid-template-columns:100px 1fr 55px;align-items:center;gap:8px;margin:18px 0}progress{width:100%;height:24px;accent-color:#167965}.connected{color:#167965}.disconnected,.error{color:#b0283b}#log{max-height:300px;overflow:auto;font-family:monospace;font-size:13px;white-space:pre-wrap}#prediction{font-size:22px}#gesture{font-size:18px}li{margin:8px 0} @media(max-width:700px){.layout{grid-template-columns:1fr}body{padding:12px}.card{margin:8px 0}}
+</style>
+<h1>DeskAPI</h1><small>机の振動 → 領域 → タップ回数 → API</small>
+<p id="connection" role="status">接続中…</p>
+<div class="layout"><section class="card"><h2>机の領域</h2>
+<div class="desk" id="desk"></div><p id="simhelp" hidden>sim：領域をクリック、または 1〜4 キーでタップ。連打すると回数を判定します。</p>
+<p id="prediction" aria-live="polite">判定待ち</p><p id="gesture" aria-live="polite">ジェスチャー待ち</p>
+</section><section class="card"><h2>センサー強度</h2><div id="bars"></div><p id="loss">統計待ち</p></section></div>
+<section class="card"><h2>実行ログ</h2><ul id="log" aria-live="polite"></ul></section>
+<script>
+const regions=['top_left','top_right','bottom_left','bottom_right'];
+const names=['左上','右上','左下','右下'];let isSim=false;let highlight;
+regions.forEach((r,i)=>{const b=document.createElement('button');b.textContent=`${i+1}：${names[i]}`;b.id=r;b.onclick=()=>tap(r);document.querySelector('#desk').append(b);
+const row=document.createElement('div');row.className='bar';row.innerHTML=`<span id="sensor${i}" class="disconnected">ID ${i} 未接続</span><progress id="bar${i}" max="4095" value="0" aria-label="センサー ${i} 強度"></progress><span id="value${i}">0</span>`;document.querySelector('#bars').append(row)});
+async function tap(r){if(isSim){try{const response=await fetch('/sim/'+r,{method:'POST'});if(!response.ok)log('擬似タップの送信に失敗しました')}catch{log('擬似タップの接続エラー')}}}
+document.addEventListener('keydown',e=>{if(!e.repeat&&['1','2','3','4'].includes(e.key))tap(regions[Number(e.key)-1])});
+function log(text){const li=document.createElement('li');li.textContent=new Date().toLocaleTimeString()+' '+text;const list=document.querySelector('#log');list.prepend(li);while(list.children.length>100)list.lastChild.remove()}
+function handle(event){const d=event.data;if(event.type==='snapshot'){isSim=d.source==='sim';document.querySelector('#simhelp').hidden=!isSim;Object.entries(d.latest).forEach(([type,data])=>handle({type,data}));return}
+if(event.type==='tap'){d.peaks.forEach((v,i)=>{document.querySelector('#bar'+i).value=v;document.querySelector('#value'+i).textContent=v});const p=d.prediction;document.querySelector('#prediction').textContent=`${names[regions.indexOf(p.region)]||'unknown'}（信頼度 ${(p.confidence*100).toFixed(0)}%）`;clearTimeout(highlight);document.querySelectorAll('.desk button').forEach(b=>b.classList.toggle('active',b.id===p.region));highlight=setTimeout(()=>document.querySelectorAll('.desk button').forEach(b=>b.classList.remove('active')),350)}
+if(event.type==='gesture'){document.querySelector('#gesture').textContent=`${names[regions.indexOf(d.region)]}：${d.count} タップ`;log('gesture '+d.region+' ×'+d.count)}
+if(event.type==='action')log(`${d.type||'割り当てなし'} ${d.region} ×${d.count}: ${d.status}${d.http_status?' HTTP '+d.http_status:''}`);
+if(event.type==='error')log(d.message);
+if(event.type==='status'){Object.entries(d.sensors).forEach(([i,s])=>{const el=document.querySelector('#sensor'+i);el.className=s;el.textContent=`ID ${i} ${s==='connected'?'接続':'未接続'}`});document.querySelector('#loss').textContent=`打撃 ${d.taps} / seq欠番 ${(d.sequence.loss_rate*100).toFixed(1)}% / センサー欠測 ${(d.missing_sensor_rate*100).toFixed(1)}% / キュー破棄 ${d.queue_drops}`}}
+function connect(){const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws');ws.onopen=()=>{document.querySelector('#connection').textContent='ダッシュボード接続済み';document.querySelector('#connection').className='connected'};ws.onmessage=e=>handle(JSON.parse(e.data));ws.onclose=()=>{document.querySelector('#connection').textContent='接続が切れました。再接続中…';document.querySelector('#connection').className='disconnected';setTimeout(connect,1500)}}connect();
+</script>
+</html>

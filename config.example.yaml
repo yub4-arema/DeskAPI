@@ -1,0 +1,26 @@
+source:
+  type: serial
+  ports: auto # または [COM3, COM4, COM5, COM6]
+gesture:
+  group_window_ms: 40
+  tap_gap_ms: 400
+  min_confidence: 0.6
+data:
+  samples: data/samples.csv
+  model: data/model.joblib
+actions:
+  - when: {region: top_left, taps: 1}
+    type: slack_webhook
+    text: ":bell: 机がノックされました"
+  - when: {region: top_left, taps: 2}
+    type: slack_webhook
+    text: "今から休憩します"
+  - when: {region: top_right, taps: 1}
+    type: github_dispatch
+    repo: owner/repo
+    workflow: deploy.yml
+    ref: main
+  - when: {region: bottom_right, taps: 3}
+    type: webhook
+    url: ${CUSTOM_WEBHOOK_URL}
+    method: POST
